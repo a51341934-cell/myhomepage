@@ -134,6 +134,7 @@ export default function StorefrontStudio({
   const [myPageModalOpen, setMyPageModalOpen] = useState<boolean>(false);
   const [myPageInitialView, setMyPageInitialView] = useState<'login' | 'forgot' | 'benefits' | 'password'>('login');
   const [customerSession, setCustomerSession] = useState<CustomerProfile | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
   const [openFaqId, setOpenFaqId] = useState<string | null>(
     initialConfig.sections.faq.items[0]?.id || null
   );
@@ -144,6 +145,7 @@ export default function StorefrontStudio({
       .then((d) => {
         if (d?.authenticated && d?.customer) {
           setCustomerSession(d.customer as CustomerProfile);
+          setIsSuperAdmin(Boolean(d?.isSuperAdmin));
         }
       })
       .catch(() => {});
@@ -172,6 +174,7 @@ export default function StorefrontStudio({
       });
     } catch {}
     setCustomerSession(null);
+    setIsSuperAdmin(false);
     setCartToast(ui.loggedOutToast);
     setTimeout(() => setCartToast(null), 2500);
   };
@@ -194,6 +197,15 @@ export default function StorefrontStudio({
     if (customerSession) {
       return (
         <>
+          {isSuperAdmin && (
+            <Link
+              href="/admin01"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap bg-amber-500 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-amber-600 ${shapeCls}`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>최고관리자</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => {

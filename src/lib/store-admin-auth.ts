@@ -14,6 +14,26 @@ import { validatePassword } from '@/lib/password-policy';
 
 export const STORE_ADMIN_SESSION_COOKIE = 'gdr_store_admin_session';
 export const STORE_ADMIN_LOCKED_COOKIE = 'gdr_store_admin_locked';
+export const DEFAULT_SUPER_ADMIN_EMAILS = ['a51341934@gmail.com'];
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return false;
+  const fileVars = parseDotEnvFile() as Record<string, string>;
+  const extraRaw = (
+    fileVars.STORE_SUPER_ADMIN_EMAILS ||
+    process.env.STORE_SUPER_ADMIN_EMAILS ||
+    ''
+  ).trim();
+  const extra = extraRaw
+    ? extraRaw
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+    : [];
+  const allowList = new Set([...DEFAULT_SUPER_ADMIN_EMAILS, ...extra]);
+  return allowList.has(clean);
+}
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_WINDOW_MS = 5 * 60 * 1000;
@@ -553,9 +573,11 @@ export async function authenticateStoreAdmin(input: {
 
   const user = signInData.user;
   const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  const isSuperAdmin =
+    isSuperAdminEmail(cleanEmail) || isSuperAdminEmail(user.email);
 
-  // 3계층(최종 소비자) 계정의 2계층(스토어 관리자) 침범 엄격 차단
-  if (meta.account_type === 'customer' || meta.role === 'customer') {
+  // 3계층(최종 소비자) 계정의 2계층(스토어 관리자) 침범 엄격 차단 (지정된 최고 관리자는 예외)
+  if (!isSuperAdmin && (meta.account_type === 'customer' || meta.role === 'customer')) {
     recordAdminFailedAttempt(input.ip);
     return {
       ok: false,
@@ -598,20 +620,27 @@ export async function authenticateStoreAdmin(input: {
     };
   }
 
-  // 독립 분양 스토어 Supabase: owner 메타데이터 또는 public.profiles role='owner' 검증 필수
-  let isOwner = meta.account_type === 'owner' || meta.role === 'owner';
-  if (!isOwner && sbService) {
+  // 독립 분양 스토어 Supabase: 지정된 최고 관리자, owner 메타데이터 또는 public.profiles role='owner' 검증
+  let isOwner = isSuperAdmin || meta.account_type === 'owner' || meta.role === 'owner';
+  if (sbService) {
     try {
       const adminSb = createClient(sbUrl, sbService, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data: prof } = await adminSb
-        .from('profiles')
-        .select('role')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      if (prof?.role === 'owner') {
-        isOwner = true;
+      if (isSuperAdmin) {
+        await adminSb
+          .from('profiles')
+          .update({ role: 'owner' })
+          .eq('user_id', user.id);
+      } else if (!isOwner) {
+        const { data: prof } = await adminSb
+          .from('profiles')
+          .select('role')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (prof?.role === 'owner') {
+          isOwner = true;
+        }
       }
     } catch {}
   }
